@@ -1,16 +1,6 @@
-# Ignore Antigravity runtime and cache directories
-.gemini/antigravity-cli/annotations/
-.gemini/antigravity-cli/bin/
-.gemini/antigravity-cli/brain/
-.gemini/antigravity-cli/builtin/
-.gemini/antigravity-cli/cache/
-.gemini/antigravity-cli/conversations/
-.gemini/antigravity-cli/crashes/
-.gemini/antigravity-cli/history/
-.gemini/antigravity-cli/implicit/
-.gemini/antigravity-cli/log/
-.gemini/antigravity-cli/scratch/
-.gemini/antigravity-cli/updater/
+# Ignore Antigravity runtime, cache, and app-owned directories
+.gemini/antigravity-cli/
+.gemini/context-mode/
 .gemini/config/plugins/
 .gemini/config/projects/
 .gemini/config/import_manifest.json
@@ -18,5 +8,4 @@
 .gitkeep
 
 # Ignore app-owned config files rewritten atomically by agy
-.gemini/antigravity-cli/settings.json
 .gemini/config/config.json

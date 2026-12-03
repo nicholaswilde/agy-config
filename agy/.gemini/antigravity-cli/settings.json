@@ -1,7 +1,7 @@
 {
   "allowNonWorkspaceAccess": true,
   "colorScheme": "dark",
-  "model": "Gemini 3.8 Flash (Low)",
+  "model": "Gemini 4 Neon (XHigh)",
   "permissions": {
     "allow": [
       "command(grep)",
@@ -65,6 +65,7 @@
     "/home/nicholas/git/nicholaswilde/tfa",
     "/home/nicholas/gist/nicholaswilde/0a6fe1de26cb8a2c131797e503dcf39f",
     "/home/nicholas/git/nicholaswilde/enstow",
-    "/home/nicholas/git/nicholaswilde/scoop-bucket"
+    "/home/nicholas/git/nicholaswilde/scoop-bucket",
+    "/home/nicholas/git/nicholaswilde/relwatch"
   ]
 }
