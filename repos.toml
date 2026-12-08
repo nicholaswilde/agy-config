@@ -14,6 +14,75 @@ tags = ["agents"]
 # include = []
 # exclude = []
 
+[actions.generate-context7]
+description = "Generate context7.json documentation index config"
+tags = ["context7"]
+include = [
+  "adguardhome-mcp-rs",
+  "agy-config",
+  "aria2-mcp-rs",
+  "cheatsheets",
+  "cook-docs",
+  "enstow",
+  "esp32-sandbox",
+  "esp32-web-flasher",
+  "frame-fi",
+  "gardening",
+  "gatus-mcp-rs",
+  "hbctl",
+  "home-assistant",
+  "homelab",
+  "homelab-playbooks",
+  "homelab-pull",
+  "inventory-agent",
+  "mdfm",
+  "notes",
+  "recipes",
+  "recipes-mcp-rs",
+  "relwatch",
+  "rescue-groups-mcp",
+  "side-eye",
+  "syncthing-mcp-rs",
+  "sys-fetch",
+  "sysmqttd",
+  "tfa",
+  "the-amazing-race",
+  "the-great-british-bake-off",
+]
+
+[context7.agy-config]
+folders = ["agy/.gemini/config/rules", "agy/.gemini/config/skills", "scaffolds"]
+
+[context7.esp32-sandbox]
+folders = ["docs", "projects"]
+
+[context7.esp32-web-flasher]
+excludeFolders = ["dist", "node_modules", "public", "test", "tests"]
+
+[context7.frame-fi]
+folders = ["docs", "examples", "reference"]
+excludeFolders = ["lib", "scripts"]
+
+[context7.homelab]
+folders = ["docs", "pve", "docker", "lxc"]
+
+[context7.homelab-pull]
+folders = ["docs"]
+excludeFolders = ["collections"]
+
+[context7.inventory-agent]
+folders = ["appliances"]
+
+[context7.recipes]
+folders = ["docs"]
+excludeFolders = ["scratch", "scripts"]
+
+[context7.the-amazing-race]
+folders = ["docs", "tidytuesday", "data"]
+
+[context7.the-great-british-bake-off]
+folders = ["docs", "tidytuesday"]
+
 # --- repos ---
 
 [repos.Proxmox]
@@ -234,6 +303,18 @@ tags = [
 
 [repos.recipes-mcp-rs]
 tags = ["gh-actions", "rust", "taskfile"]
+
+[repos.relwatch]
+tags = [
+  "agents",
+  "gh-actions",
+  "llms-txt",
+  "python",
+  "rumdl",
+  "rust",
+  "taskfile",
+  "zensical",
+]
 
 [repos.rescue-groups-mcp]
 tags = ["gh-actions", "rust", "taskfile"]

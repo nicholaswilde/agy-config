@@ -164,6 +164,11 @@ tasks:
     cmds:
       - 'uv run scripts/batch.py sync-agents {{ .CLI_ARGS }}'
 
+  batch:context7:
+    desc: Generate context7.json documentation configs across cataloged repos
+    cmds:
+      - 'uv run scripts/batch.py generate-context7 {{ .CLI_ARGS }}'
+
   batch:run-skill:
     desc: Run an Antigravity skill via agy -p across cataloged repos
     cmds:

@@ -25,6 +25,7 @@ Entry point and operational guidelines for AI agents working in this repository.
 ├── .enstow.toml                    # enstow package registry and recipients config
 ├── .gitignore                      # Git ignore rules
 ├── repos.toml                      # Tag-based catalog for multi-repo batch scripts
+├── scaffolds/                      # Markdown specs for scaffolding new repositories
 ├── scripts/
 │   └── batch.py                    # Catalog-driven batch runner (list, sync, zensical-update)
 ├── Taskfile.yml                    # enstow and repo automation workflows
@@ -57,7 +58,7 @@ This project uses [Task](https://taskfile.dev/) to orchestrate [enstow](https://
 - **Format markdown**: `task fmt:md` (`rumdl fmt .`)
 - **Lint YAML**: `task lint:yaml` (`yamllint-rs .`)
 - **Lint all**: `task lint`
-- **Batch repo catalog**: `task batch:list`, `task batch:sync`, `task batch:zensical`, `task batch:sync-agents`, `task batch:run-skill`, `task batch:test`
+- **Batch repo catalog**: `task batch:list`, `task batch:sync`, `task batch:zensical`, `task batch:sync-agents`, `task batch:context7`, `task batch:run-skill`, `task batch:test`
 
 ### Git & Commit Guidelines
 

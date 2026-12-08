@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import io
+import json
 import subprocess
 import sys
 import tempfile
@@ -456,6 +457,188 @@ class RunSkillTests(unittest.TestCase):
       self.assertEqual(cmd[:7], ["agy", "-p", "--mode", "auto", "--print-timeout", "300s", "--model"])
       self.assertIn("Do not commit or push changes.", cmd[-1])
       self.assertEqual((log_dir / "tfa.log").read_text(), "done\n")
+
+
+class GenerateContext7Tests(unittest.TestCase):
+  def _init_git_repo(self, repo: Path) -> None:
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True, capture_output=True)
+
+  def _commit_all(self, repo: Path) -> None:
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+  def test_docs_readme_title_and_manifest_descriptions(self) -> None:
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+
+      r_cargo = tmp / "rust-tool"
+      (r_cargo / "docs").mkdir(parents=True)
+      (r_cargo / "docs" / "usage.md").write_text("# Usage\n")
+      (r_cargo / "README.md").write_text(
+        "# [![Logo](logo.png)](https://example.com) `Rust` [Tool](https://example.com) *CLI*\n"
+      )
+      (r_cargo / "Cargo.toml").write_text('[package]\nname = "rust-tool"\ndescription = "Fast Rust CLI"\n')
+      c1 = batch.build_context7_config(r_cargo, "rust-tool")
+      self.assertEqual(c1["projectTitle"], "Rust Tool CLI")
+      self.assertEqual(c1["description"], "Fast Rust CLI")
+      self.assertEqual(c1["folders"], ["docs"])
+      self.assertNotIn("excludeFolders", c1)
+
+      r_py = tmp / "py-tool"
+      (r_py / "docs").mkdir(parents=True)
+      (r_py / "docs" / "index.md").write_text("# Docs\n")
+      (r_py / "pyproject.toml").write_text('[project]\nname = "py-tool"\ndescription = "Python helper"\n')
+      c2 = batch.build_context7_config(r_py, "py-tool")
+      self.assertEqual(c2["projectTitle"], "py-tool")
+      self.assertEqual(c2["description"], "Python helper")
+
+      r_zens = tmp / "zens-site"
+      (r_zens / "docs").mkdir(parents=True)
+      (r_zens / "docs" / "intro.md").write_text("# Intro\n")
+      (r_zens / "zensical.toml").write_text('[project]\nsite_description = "Docs site"\n')
+      c3 = batch.build_context7_config(r_zens, "zens-site")
+      self.assertEqual(c3["description"], "Docs site")
+
+  def test_conductor_autodetected_as_exclude_when_no_docs(self) -> None:
+    with tempfile.TemporaryDirectory() as td:
+      repo = Path(td) / "mcp-rs"
+      (repo / "conductor").mkdir(parents=True)
+      (repo / "conductor" / "plan.md").write_text("# Plan\n")
+      (repo / "README.md").write_text("# MCP Server\n")
+      cfg = batch.build_context7_config(repo, "mcp-rs")
+      self.assertNotIn("folders", cfg)
+      self.assertIn("conductor", cfg["excludeFolders"])
+      for base in ("dist", "node_modules", "target", "test", "tests"):
+        self.assertIn(base, cfg["excludeFolders"])
+
+  def test_overrides_and_examples_default_exclude_safeguard(self) -> None:
+    with tempfile.TemporaryDirectory() as td:
+      repo = Path(td) / "frame"
+      (repo / "docs").mkdir(parents=True)
+      (repo / "docs" / "index.md").write_text("# Index\n")
+      (repo / "examples").mkdir(parents=True)
+      (repo / "examples" / "blink.md").write_text("# Blink\n")
+
+      cfg_auto = batch.build_context7_config(
+        repo,
+        "frame",
+        {
+          "folders": ["docs", "examples"],
+          "includeExtensions": [".ino"],
+          "rules": ["Always call begin()"],
+        },
+      )
+      self.assertEqual(cfg_auto["folders"], ["docs", "examples"])
+      self.assertEqual(cfg_auto["excludeFolders"], ["dist", "node_modules", "target", "test", "tests"])
+      self.assertEqual(cfg_auto["includeExtensions"], [".ino"])
+      self.assertEqual(cfg_auto["rules"], ["Always call begin()"])
+
+      cfg_explicit = batch.build_context7_config(
+        repo,
+        "frame",
+        {"folders": ["docs", "examples"], "excludeFolders": ["lib"]},
+      )
+      self.assertEqual(cfg_explicit["excludeFolders"], ["lib"])
+
+  def test_cli_flow_dry_run_create_idempotent_overwrite_dirty_repo_and_push_guard(self) -> None:
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      root = tmp / "repos"
+      root.mkdir()
+
+      demo = root / "demo"
+      (demo / "docs").mkdir(parents=True)
+      (demo / "docs" / "guide.md").write_text("# Guide\n")
+      (demo / "README.md").write_text("# Demo Tool\n")
+      (demo / "pyproject.toml").write_text('[project]\nname = "demo"\ndescription = "Demo desc"\n')
+      self._init_git_repo(demo)
+      self._commit_all(demo)
+
+      extra = root / "extra"
+      (extra / "appliances").mkdir(parents=True)
+      (extra / "appliances" / "item.md").write_text("# Item\n")
+      (extra / "README.md").write_text("# Extra\n")
+      self._init_git_repo(extra)
+      self._commit_all(extra)
+
+      catalog = tmp / "repos.toml"
+      catalog.write_text(
+        f'[settings]\nroot = "{root}"\n\n'
+        '[actions.generate-context7]\n'
+        'tags = ["context7"]\n'
+        'include = ["demo"]\n\n'
+        '[context7.extra]\n'
+        'folders = ["appliances"]\n\n'
+        '[repos.demo]\ntags = ["python"]\n\n'
+        '[repos.extra]\ntags = ["python"]\n',
+        encoding="utf-8",
+      )
+
+      # --push without --commit returns exit code 2
+      with redirect_stderr(io.StringIO()):
+        rc_bad = batch.main(["--catalog", str(catalog), "generate-context7", "--push"])
+      self.assertEqual(rc_bad, 2)
+
+      # --dry-run does not create context7.json
+      out_dry = io.StringIO()
+      with redirect_stdout(out_dry):
+        rc_dry = batch.main(["--catalog", str(catalog), "generate-context7", "--dry-run", "--print"])
+      self.assertEqual(rc_dry, 0)
+      self.assertFalse((demo / "context7.json").exists())
+      self.assertIn("dry-run (create)", out_dry.getvalue())
+      self.assertIn('"projectTitle": "Demo Tool"', out_dry.getvalue())
+
+      # Live create
+      out_create = io.StringIO()
+      with redirect_stdout(out_create):
+        rc_create = batch.main(["--catalog", str(catalog), "generate-context7"])
+      self.assertEqual(rc_create, 0)
+      self.assertTrue((demo / "context7.json").is_file())
+      self.assertIn("created", out_create.getvalue())
+      created_data = json.loads((demo / "context7.json").read_text())
+      self.assertEqual(created_data["folders"], ["docs"])
+
+      # Dirty skip check (context7.json is now untracked)
+      out_dirty = io.StringIO()
+      with redirect_stdout(out_dirty):
+        rc_dirty = batch.main(["--catalog", str(catalog), "generate-context7"])
+      self.assertEqual(rc_dirty, 0)
+      self.assertIn("skipped (dirty)", out_dirty.getvalue())
+
+      # Commit context7.json so repo is clean again, then test idempotent up-to-date
+      self._commit_all(demo)
+      out_clean = io.StringIO()
+      with redirect_stdout(out_clean):
+        rc_clean = batch.main(["--catalog", str(catalog), "generate-context7"])
+      self.assertEqual(rc_clean, 0)
+      self.assertIn("up-to-date", out_clean.getvalue())
+
+      # Modified existing file skipped without --overwrite
+      (demo / "context7.json").write_text('{"projectTitle": "Old"}\n', encoding="utf-8")
+      out_skip = io.StringIO()
+      with redirect_stdout(out_skip):
+        rc_skip = batch.main(["--catalog", str(catalog), "generate-context7", "--allow-dirty"])
+      self.assertEqual(rc_skip, 0)
+      self.assertIn("exists (skip)", out_skip.getvalue())
+      self.assertEqual(json.loads((demo / "context7.json").read_text())["projectTitle"], "Old")
+
+      # Updated with --overwrite
+      out_ov = io.StringIO()
+      with redirect_stdout(out_ov):
+        rc_ov = batch.main(["--catalog", str(catalog), "generate-context7", "--allow-dirty", "--overwrite"])
+      self.assertEqual(rc_ov, 0)
+      self.assertIn("updated", out_ov.getvalue())
+      self.assertEqual(json.loads((demo / "context7.json").read_text())["projectTitle"], "Demo Tool")
+
+      # --repo targets repo outside [actions.generate-context7].include
+      out_extra = io.StringIO()
+      with redirect_stdout(out_extra):
+        rc_extra = batch.main(["--catalog", str(catalog), "generate-context7", "--repo", "extra"])
+      self.assertEqual(rc_extra, 0)
+      self.assertIn("created", out_extra.getvalue())
+      self.assertEqual(json.loads((extra / "context7.json").read_text())["folders"], ["appliances"])
 
 
 if __name__ == "__main__":

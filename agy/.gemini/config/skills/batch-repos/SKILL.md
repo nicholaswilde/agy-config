@@ -17,11 +17,13 @@ Run batch operations across `~/git/nicholaswilde` from catalog `/home/nicholas/g
 2. **Preview First**:
    - Zensical: `rtk uv run /home/nicholas/git/nicholaswilde/agy-config/scripts/batch.py zensical-update --dry-run`
    - Sync agents: `rtk uv run /home/nicholas/git/nicholaswilde/agy-config/scripts/batch.py sync-agents --dry-run`
+   - Context7: `rtk uv run /home/nicholas/git/nicholaswilde/agy-config/scripts/batch.py generate-context7 --dry-run`
    - Headless skill: `rtk uv run /home/nicholas/git/nicholaswilde/agy-config/scripts/batch.py run-skill <skill> --dry-run`
 3. **Apply Changes**:
    - Edit-only default (skips dirty repos):
      - `rtk uv run /home/nicholas/git/nicholaswilde/agy-config/scripts/batch.py zensical-update [--version <ver>] [--build]`
      - `rtk uv run /home/nicholas/git/nicholaswilde/agy-config/scripts/batch.py sync-agents` (fast deterministic sync)
+     - `rtk uv run /home/nicholas/git/nicholaswilde/agy-config/scripts/batch.py generate-context7 [--overwrite]`
      - `rtk uv run /home/nicholas/git/nicholaswilde/agy-config/scripts/batch.py run-skill sync-agents` (full AI `agy -p` skill run)
    - Filter subset with repeatable `--repo <name>`.
    - Pass `--commit` / `--push` only when user explicitly asks to commit or push.

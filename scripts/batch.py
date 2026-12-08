@@ -79,6 +79,21 @@ REQUIRED_GITIGNORE_LINES: tuple[str, ...] = (
   ".codegraph/",
   ".serena/",
 )
+CONTEXT7_SCHEMA = "https://context7.com/schema/context7.json"
+CONTEXT7_DOC_EXTS: tuple[str, ...] = (".md", ".mdx", ".rst")
+CONTEXT7_NOISE_DIRS: tuple[str, ...] = ("conductor", "collections", "public")
+CONTEXT7_DEFAULT_EXCLUDED_NAMES: tuple[str, ...] = ("examples", "example", "test", "tests")
+CONTEXT7_BASE_EXCLUDES: tuple[str, ...] = ("dist", "node_modules", "target", "test", "tests")
+CONTEXT7_PASSTHROUGH_KEYS: tuple[str, ...] = (
+  "excludeFiles",
+  "includeExtensions",
+  "rules",
+  "previousVersions",
+)
+README_H1_RE = re.compile(r"^#\s+(.+?)\s*$")
+MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+MD_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+MKDOCS_DESC_RE = re.compile(r"""^\s*site_description\s*:\s*['"]?(.+?)['"]?\s*$""", re.MULTILINE)
 
 AUTO_TAGS: tuple[str, ...] = (
   "agents",
@@ -964,6 +979,233 @@ def cmd_run_skill(args: argparse.Namespace) -> int:
   return 1 if had_error else 0
 
 
+def _extract_readme_title(repo_dir: Path, fallback: str) -> str:
+  """Extract cleaned first H1 heading from README.md outside code fences."""
+  readme = repo_dir / "README.md"
+  if not readme.is_file():
+    return fallback
+  try:
+    lines = readme.read_text(encoding="utf-8").splitlines()
+  except OSError:
+    return fallback
+
+  in_fence = False
+  for line in lines:
+    if line.lstrip().startswith("```"):
+      in_fence = not in_fence
+      continue
+    if in_fence:
+      continue
+    match = README_H1_RE.match(line)
+    if match:
+      title = MD_IMAGE_RE.sub("", match.group(1))
+      title = MD_LINK_RE.sub(r"\1", title)
+      title = title.replace("`", "").replace("*", "").strip()
+      return title or fallback
+  return fallback
+
+
+def _extract_repo_description(repo_dir: Path) -> str:
+  """Extract first non-empty project description from standard repo manifests."""
+  toml_sources: tuple[tuple[str, tuple[str, str]], ...] = (
+    ("Cargo.toml", ("package", "description")),
+    ("pyproject.toml", ("project", "description")),
+    ("zensical.toml", ("project", "site_description")),
+  )
+  for filename, (section, key) in toml_sources:
+    path = repo_dir / filename
+    if path.is_file():
+      try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        sec = data.get(section)
+        val = sec.get(key) if isinstance(sec, dict) else None
+        if isinstance(val, str) and val.strip():
+          return val.strip()
+      except (OSError, tomllib.TOMLDecodeError):
+        pass
+
+  pkg_json = repo_dir / "package.json"
+  if pkg_json.is_file():
+    try:
+      data = json.loads(pkg_json.read_text(encoding="utf-8"))
+      val = data.get("description") if isinstance(data, dict) else None
+      if isinstance(val, str) and val.strip():
+        return val.strip()
+    except (OSError, json.JSONDecodeError):
+      pass
+
+  mkdocs = repo_dir / "mkdocs.yml"
+  if mkdocs.is_file():
+    try:
+      m = MKDOCS_DESC_RE.search(mkdocs.read_text(encoding="utf-8"))
+      if m and m.group(1).strip():
+        return m.group(1).strip()
+    except OSError:
+      pass
+
+  return ""
+
+
+def _dir_has_docs(repo_dir: Path, rel_dir: str) -> bool:
+  """Check whether rel_dir contains non-ignored documentation files."""
+  target = repo_dir / rel_dir
+  if not target.is_dir():
+    return False
+  if (repo_dir / ".git").exists():
+    res = _run_cmd(
+      ["git", "-C", str(repo_dir), "ls-files", "--cached", "--others", "--exclude-standard", "--", rel_dir],
+      repo_dir,
+    )
+    if res.returncode == 0:
+      return any(line.lower().endswith(CONTEXT7_DOC_EXTS) for line in res.stdout.splitlines())
+
+  skip_parts = {"node_modules", "target", "dist", "site", "vendor"}
+  for p in target.rglob("*"):
+    rel_parts = p.relative_to(target).parts
+    if any(part.startswith(".") or part in skip_parts for part in rel_parts):
+      continue
+    if p.is_file() and p.suffix.lower() in CONTEXT7_DOC_EXTS:
+      return True
+  return False
+
+
+def build_context7_config(
+  repo_dir: Path,
+  name: str,
+  override: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+  """Build a context7.json configuration dict for a repository."""
+  ov = override or {}
+  title = str(ov.get("projectTitle") or _extract_readme_title(repo_dir, name))
+  desc = str(ov["description"]) if "description" in ov else _extract_repo_description(repo_dir)
+
+  if "folders" in ov:
+    folders = list(ov["folders"])
+  elif _dir_has_docs(repo_dir, "docs"):
+    folders = ["docs"]
+  elif _dir_has_docs(repo_dir, "doc"):
+    folders = ["doc"]
+  else:
+    folders = []
+
+  exclude_folders: list[str] | None
+  if "excludeFolders" in ov:
+    exclude_folders = list(ov["excludeFolders"])
+  else:
+    folder_roots = {Path(f).parts[0] for f in folders if Path(f).parts}
+    if not folders:
+      noise = [d for d in CONTEXT7_NOISE_DIRS if _dir_has_docs(repo_dir, d)]
+      exclude_folders = sorted(set(noise) | set(CONTEXT7_BASE_EXCLUDES)) if noise else None
+    elif folder_roots & set(CONTEXT7_DEFAULT_EXCLUDED_NAMES):
+      exclude_folders = [d for d in CONTEXT7_BASE_EXCLUDES if d not in folder_roots]
+    else:
+      exclude_folders = None
+
+  cfg: dict[str, Any] = {
+    "$schema": CONTEXT7_SCHEMA,
+    "projectTitle": title,
+  }
+  if desc:
+    cfg["description"] = desc
+  if folders or "folders" in ov:
+    cfg["folders"] = folders
+  if exclude_folders is not None:
+    cfg["excludeFolders"] = exclude_folders
+  for key in CONTEXT7_PASSTHROUGH_KEYS:
+    if key in ov:
+      cfg[key] = ov[key]
+  return cfg
+
+
+def sync_context7_json(
+  repo_dir: Path,
+  name: str,
+  override: dict[str, Any] | None = None,
+  *,
+  overwrite: bool,
+  dry_run: bool,
+) -> tuple[dict[str, Any], str, bool]:
+  """Generate or update context7.json in repo_dir."""
+  cfg = build_context7_config(repo_dir, name, override)
+  rendered = json.dumps(cfg, indent=2) + "\n"
+  target = repo_dir / "context7.json"
+
+  if target.is_file():
+    existing = target.read_text(encoding="utf-8")
+    if existing == rendered:
+      return cfg, "up-to-date", False
+    if not overwrite:
+      return cfg, "exists (skip)", False
+    if not dry_run:
+      target.write_text(rendered, encoding="utf-8")
+    return cfg, "dry-run (update)" if dry_run else "updated", True
+
+  if not dry_run:
+    target.write_text(rendered, encoding="utf-8")
+  return cfg, "dry-run (create)" if dry_run else "created", True
+
+
+def cmd_generate_context7(args: argparse.Namespace) -> int:
+  if args.push and not args.commit:
+    print("ERROR: --push requires --commit", file=sys.stderr)
+    return 2
+
+  catalog = load_catalog(Path(args.catalog))
+  root = Path(catalog.get("settings", {}).get("root", "~/git/nicholaswilde")).expanduser()
+  overrides: dict[str, dict[str, Any]] = catalog.get("context7", {})
+  if args.repo or args.tag:
+    entries = resolve_repos(catalog, action=None, tag=args.tag, only=args.repo)
+  else:
+    entries = resolve_repos(catalog, action="generate-context7")
+
+  rows: list[list[str]] = []
+  printed_configs: list[tuple[str, dict[str, Any]]] = []
+  had_error = False
+
+  for name, cfg_entry in entries:
+    repo_dir = _repo_path(root, name, cfg_entry)
+    if not repo_dir.is_dir():
+      had_error = True
+      rows.append([name, "-", "-", "-", "error (missing dir)"])
+      continue
+
+    if is_git_dirty(repo_dir) and not args.allow_dirty:
+      rows.append([name, "-", "-", "dirty", "skipped (dirty)"])
+      continue
+
+    c7_cfg, status, changed = sync_context7_json(
+      repo_dir,
+      name,
+      overrides.get(name),
+      overwrite=args.overwrite,
+      dry_run=args.dry_run,
+    )
+    folders_col = ",".join(c7_cfg.get("folders", [])) or "(root)"
+    excludes_col = ",".join(c7_cfg.get("excludeFolders", [])) or "(default)"
+    if args.print_json:
+      printed_configs.append((name, c7_cfg))
+
+    git_col = "-"
+    if changed and not args.dry_run and args.commit:
+      msg = (
+        "chore: add context7.json documentation config"
+        if status == "created"
+        else "chore: update context7.json documentation config"
+      )
+      git_col, err = _commit_and_push_paths(repo_dir, ["context7.json"], msg, push=args.push)
+      if err:
+        had_error = True
+        rows.append([name, folders_col, excludes_col, git_col, f"failed ({err})"])
+        continue
+
+    rows.append([name, folders_col, excludes_col, git_col, status])
+
+  _print_table(["Repo", "Folders", "ExcludeFolders", "Git", "Status"], rows)
+  for name, c7_cfg in printed_configs:
+    print(f"\n# {name}\n{json.dumps(c7_cfg, indent=2)}")
+  return 1 if had_error else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
   parser = argparse.ArgumentParser(description="Catalog-driven batch repo tool")
   parser.add_argument(
@@ -1019,6 +1261,17 @@ def build_parser() -> argparse.ArgumentParser:
   p_rs.add_argument("--allow-dirty", action="store_true", help="Process repos with uncommitted changes")
   p_rs.add_argument("--log-dir", help="Directory to write per-repo output logs")
   p_rs.set_defaults(func=cmd_run_skill)
+
+  p_c7 = sub.add_parser("generate-context7", help="Generate context7.json documentation index configs")
+  p_c7.add_argument("--tag", help="Filter repos by catalog tag (overrides default action filter)")
+  p_c7.add_argument("--repo", action="append", help="Restrict to specific repo name (repeatable)")
+  p_c7.add_argument("--dry-run", action="store_true", help="Preview changes without writing files")
+  p_c7.add_argument("--print", dest="print_json", action="store_true", help="Print generated JSON per repo")
+  p_c7.add_argument("--overwrite", action="store_true", help="Overwrite existing differing context7.json files")
+  p_c7.add_argument("--commit", action="store_true", help="Commit generated context7.json")
+  p_c7.add_argument("--push", action="store_true", help="Push commit (requires --commit)")
+  p_c7.add_argument("--allow-dirty", action="store_true", help="Process repos with uncommitted changes")
+  p_c7.set_defaults(func=cmd_generate_context7)
 
   return parser
 
