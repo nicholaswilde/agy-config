@@ -11,7 +11,7 @@ Always use `rg` (prefixed with `rtk rg` in shell) to search file contents, code 
 
 **Scope:**
 
-- **Recursive / directory searches → always `rg`**, in native shell AND `ctx_execute` / `ctx_batch_execute` sandbox code, on any path (other repos, `~/.gemini`). Never `grep -r` or `find | xargs grep`. `rg` skips `.gitignore`d, hidden, and binary files by default, keeping junk matches out.
+- **Recursive / directory searches → always `rg`**, in native shell AND `ctx_execute` / `ctx_batch` sandbox code, on any path (other repos, `~/.gemini`). Never `grep -r` or `find | xargs grep`. `rg` skips `.gitignore`d, hidden, and binary files by default, keeping junk matches out.
 - **Named files or piped input → `grep` is fine.** Identical output; zero token difference.
 
 ## Guidelines

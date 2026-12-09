@@ -22,7 +22,7 @@ When an automated CI/CD workflow run fails, multiple jobs across operating syste
 ## Mandatory Rules & Tool Hygiene
 
 - **Pipe `gh` to `cat`:** Always append `| cat` to all `gh` commands (e.g., `gh run view <run_id> | cat`, `gh run view <run_id> --log-failed | cat`) to bypass interactive terminal pagers and prompts.
-- **Context Preservation:** Avoid dumping raw, multi-megabyte log files into context. When run logs contain many jobs or thousands of lines, process them with sandboxed context tools (`ctx_execute` or `ctx_execute_file`) to filter for failing assertions, panic locations, and build errors.
+- **Context Preservation:** Avoid dumping raw, multi-megabyte log files into context. When run logs contain many jobs or thousands of lines, process them with sandboxed context tools (`ctx_execute` with `file` param) to filter for failing assertions, panic locations, and build errors.
 - **Surgical Changes:** Fix the root cause only. Do not refactor adjacent code or add speculative abstractions (Ponytail discipline).
 
 ## Protocol

@@ -13,7 +13,7 @@ Fetch live, version-specific library documentation, source code, and upgrade gui
 
 - **CLI Only**: Invoke `ctx7` via CLI (`npx -y ctx7@latest` fallback if `ctx7` not on `PATH`). No MCP server needed.
 - **Keep Output Bounded**: Run `ctx7` inside `ctx_execute` (`language: "shell"`) and print only needed snippets/answers when output may be large.
-- **Boundary with `context-mode`**: Use `ctx7` for known library/framework/SDK docs and source; use `ctx_fetch_and_index` + `ctx_search` for arbitrary URLs/webpages.
+- **Boundary with `context-mode`**: Use `ctx7` for known library/framework/SDK docs and source; use `ctx_index` (`url`) + `ctx_search` for arbitrary URLs/webpages.
 - **No Secrets in Repo**: Works without API key. Optional `ctx7 login` OAuth increases rate limits locally; never commit tokens.
 
 ## Primary Workflows

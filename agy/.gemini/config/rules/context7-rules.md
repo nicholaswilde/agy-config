@@ -23,5 +23,5 @@ Use `ctx7` CLI inside `ctx_execute` (`language: "shell"`) FIRST when looking up 
 
 1. **CLI Only**: Invoke `ctx7` directly (`npx -y ctx7@latest` fallback if not on `PATH`). Skip `rtk` inside `ctx_execute`.
 2. **Bounded Output**: Run inside `ctx_execute` and print only needed snippets/answers. Pass `--json` when parsing fields.
-3. **Tool Boundary**: Use `ctx7` for indexed libraries/projects; `ctx_fetch_and_index` + `ctx_search` for arbitrary URLs; `search_web` only when `ctx7` has no match or for non-library web queries.
+3. **Tool Boundary**: Use `ctx7` for indexed libraries/projects; `ctx_index` (`url`) + `ctx_search` for arbitrary URLs; `search_web` only when `ctx7` has no match or for non-library web queries.
 4. **No Secrets**: Works unauthenticated; optional `ctx7 login` stays local only. Never commit tokens.

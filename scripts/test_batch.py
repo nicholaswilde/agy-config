@@ -641,5 +641,226 @@ class GenerateContext7Tests(unittest.TestCase):
       self.assertEqual(json.loads((extra / "context7.json").read_text())["folders"], ["appliances"])
 
 
+class FixContextModeTests(unittest.TestCase):
+  def _init_git(self, repo: Path) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+
+  def _commit_all(self, repo: Path, msg: str = "init") -> None:
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", msg], cwd=repo, check=True)
+
+  def test_push_without_commit_rejected(self) -> None:
+    with tempfile.TemporaryDirectory() as td:
+      catalog = Path(td) / "repos.toml"
+      catalog.write_text('[settings]\nroot = "."\n\n# --- repos ---\n', encoding="utf-8")
+      with redirect_stderr(io.StringIO()):
+        rc = batch.main(["--catalog", str(catalog), "fix-context-mode", "--push"])
+      self.assertEqual(rc, 2)
+
+  def test_tagged_blocks_obsolete_rules_symlinks_dirty_and_commit(self) -> None:
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      root = tmp / "repos"
+      repo = root / "demo"
+      (repo / ".agents" / "rules").mkdir(parents=True)
+      (repo / ".agents" / "skills" / "demo-skill").mkdir(parents=True)
+      self._init_git(repo)
+
+      external = tmp / "external-rule.md"
+      external.write_text("Keep `ctx_execute_file` external.\n", encoding="utf-8")
+
+      canonical = tmp / "CANONICAL_AGENTS.md"
+      canonical.write_text(
+        "<!-- context-mode-begin -->\nCANONICAL_V2_CM\n<!-- context-mode-end -->\n",
+        encoding="utf-8",
+      )
+
+      (repo / "AGENTS.md").write_text(
+        "# Demo\n\n"
+        "<!-- rtk-begin -->\n"
+        "- Skip `rtk` inside `ctx_execute` / `ctx_batch_execute`.\n"
+        "<!-- rtk-end -->\n\n"
+        "<!-- context-mode-begin -->\n"
+        "OLD_V1_CM `ctx_execute_file`\n"
+        "<!-- context-mode-end -->\n\n"
+        "<!-- ponytail-begin -->\n"
+        "keep ponytail untouched\n"
+        "<!-- ponytail-end -->\n\n"
+        "<!-- context7-begin -->\n"
+        "- Use `ctx_fetch_and_index` for URLs.\n"
+        "<!-- context7-end -->\n",
+        encoding="utf-8",
+      )
+      (repo / ".agents" / "rules" / "context-mode.md").write_text("obsolete `ctx_execute_file`\n", encoding="utf-8")
+      (repo / ".agents" / "rules" / "context-mode-rules.md").write_text("obsolete `ctx_batch_execute`\n", encoding="utf-8")
+      (repo / ".agents" / "rules" / "local-rule.md").write_text(
+        "Use `ctx_execute_file`, `ctx_search`, or `ctx_batch_execute`.\n",
+        encoding="utf-8",
+      )
+      (repo / ".agents" / "rules" / "symlinked-rule.md").symlink_to(external)
+      (repo / ".agents" / "skills" / "demo-skill" / "SKILL.md").write_text(
+        "Run `ctx_fetch_and_index` then `ctx_search`.\n",
+        encoding="utf-8",
+      )
+      self._commit_all(repo)
+
+      catalog = tmp / "repos.toml"
+      catalog.write_text(
+        f'[settings]\nroot = "{root}"\n\n'
+        f'[actions.fix-context-mode]\ntags = ["agents"]\n\n'
+        f'# --- repos ---\n\n'
+        f'[repos.demo]\ntags = ["agents"]\n',
+        encoding="utf-8",
+      )
+
+      # --dry-run leaves everything untouched
+      out_dry = io.StringIO()
+      with redirect_stdout(out_dry):
+        rc_dry = batch.main(
+          [
+            "--catalog", str(catalog),
+            "fix-context-mode",
+            "--dry-run",
+            "--canonical-agents", str(canonical),
+          ]
+        )
+      self.assertEqual(rc_dry, 0)
+      self.assertIn("dry-run", out_dry.getvalue())
+      self.assertIn("-2 ~2", out_dry.getvalue())
+      self.assertIn("OLD_V1_CM", (repo / "AGENTS.md").read_text())
+      self.assertTrue((repo / ".agents" / "rules" / "context-mode.md").exists())
+
+      # Apply with --commit (stages modified files and deleted tracked obsolete rules)
+      out_run = io.StringIO()
+      with redirect_stdout(out_run):
+        rc_run = batch.main(
+          [
+            "--catalog", str(catalog),
+            "fix-context-mode",
+            "--commit",
+            "--canonical-agents", str(canonical),
+          ]
+        )
+      self.assertEqual(rc_run, 0)
+      self.assertIn("updated", out_run.getvalue())
+      self.assertIn("committed", out_run.getvalue())
+      self.assertNotIn("Remaining v1 reference warnings", out_run.getvalue())
+
+      agents_text = (repo / "AGENTS.md").read_text()
+      self.assertIn("CANONICAL_V2_CM", agents_text)
+      self.assertIn("`ctx_batch`", agents_text)
+      self.assertIn("`ctx_index` (`url`)", agents_text)
+      self.assertIn("keep ponytail untouched", agents_text)
+      self.assertNotIn("OLD_V1_CM", agents_text)
+
+      self.assertFalse((repo / ".agents" / "rules" / "context-mode.md").exists())
+      self.assertFalse((repo / ".agents" / "rules" / "context-mode-rules.md").exists())
+      self.assertEqual(
+        (repo / ".agents" / "rules" / "local-rule.md").read_text(),
+        "Use `ctx_execute` (`file`), `ctx_search`, or `ctx_batch`.\n",
+      )
+      self.assertEqual(
+        (repo / ".agents" / "skills" / "demo-skill" / "SKILL.md").read_text(),
+        "Run `ctx_index` (`url`) then `ctx_search`.\n",
+      )
+      # External symlink target must NOT be modified
+      self.assertIn("ctx_execute_file", external.read_text())
+
+      # Working tree must be completely clean after --commit
+      self.assertFalse(batch.is_git_dirty(repo))
+      log_msg = subprocess.run(
+        ["git", "-C", str(repo), "log", "-1", "--pretty=%s"],
+        capture_output=True,
+        text=True,
+        check=True,
+      ).stdout.strip()
+      self.assertEqual(log_msg, "docs(agents): update context-mode to v2 tools")
+
+      # Re-run is idempotent (up-to-date)
+      out_idem = io.StringIO()
+      with redirect_stdout(out_idem):
+        rc_idem = batch.main(
+          ["--catalog", str(catalog), "fix-context-mode", "--canonical-agents", str(canonical)]
+        )
+      self.assertEqual(rc_idem, 0)
+      self.assertIn("up-to-date", out_idem.getvalue())
+
+      # Dirty repo skipped unless --allow-dirty
+      (repo / "AGENTS.md").write_text("dirty `ctx_execute_file`\n", encoding="utf-8")
+      out_dirty = io.StringIO()
+      with redirect_stdout(out_dirty):
+        rc_dirty = batch.main(
+          ["--catalog", str(catalog), "fix-context-mode", "--canonical-agents", str(canonical)]
+        )
+      self.assertEqual(rc_dirty, 0)
+      self.assertIn("skipped (dirty)", out_dirty.getvalue())
+
+  def test_untagged_and_custom_sections_upgrade_cleanly(self) -> None:
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      root = tmp / "repos"
+      legacy = root / "legacy"
+      custom = root / "custom"
+      legacy.mkdir(parents=True)
+      custom.mkdir(parents=True)
+      self._init_git(legacy)
+      self._init_git(custom)
+
+      canonical = tmp / "CANONICAL_AGENTS.md"
+      canonical.write_text(
+        "<!-- context-mode-begin -->\n## Context-Mode Routing Guidelines\n\nCANONICAL\n<!-- context-mode-end -->\n",
+        encoding="utf-8",
+      )
+
+      # Untagged section followed by trailing-space blank line before next heading
+      (legacy / "AGENTS.md").write_text(
+        "## Context-Mode Routing Guidelines\n"
+        "- Use `ctx_execute_file` and `ctx_batch_execute`.\n"
+        "  \n"
+        "## Ponytail (Lazy Senior Dev Mode) Guidelines\n"
+        "- Keep me.\n",
+        encoding="utf-8",
+      )
+      (custom / "AGENTS.md").write_text(
+        "## 3. Context-Mode\n"
+        "**Usage**: `Call context-mode MCP tools (ctx_execute, ctx_batch_execute, ctx_execute_file).`\n"
+        "- Use `ctx_execute_file` for files.\n"
+        "- Use `ctx_fetch_and_index` for web.\n",
+        encoding="utf-8",
+      )
+      self._commit_all(legacy)
+      self._commit_all(custom)
+
+      catalog = tmp / "repos.toml"
+      catalog.write_text(
+        f'[settings]\nroot = "{root}"\n\n'
+        f'[actions.fix-context-mode]\ntags = ["agents"]\n\n'
+        f'# --- repos ---\n\n'
+        f'[repos.legacy]\ntags = ["agents"]\n\n'
+        f'[repos.custom]\ntags = ["agents"]\n',
+        encoding="utf-8",
+      )
+
+      out = io.StringIO()
+      with redirect_stdout(out):
+        rc = batch.main(
+          ["--catalog", str(catalog), "fix-context-mode", "--canonical-agents", str(canonical)]
+        )
+      self.assertEqual(rc, 0)
+      self.assertNotIn("Remaining v1 reference warnings", out.getvalue())
+
+      legacy_text = (legacy / "AGENTS.md").read_text()
+      self.assertIn("<!-- context-mode-begin -->", legacy_text)
+      self.assertIn("\n## Ponytail (Lazy Senior Dev Mode) Guidelines\n", legacy_text)
+      self.assertNotIn("ctx_execute_file", legacy_text)
+
+      custom_text = (custom / "AGENTS.md").read_text()
+      self.assertIn("(ctx_execute, ctx_batch).", custom_text)
+      self.assertIn("`ctx_execute` (`file`) for files.", custom_text)
+      self.assertIn("`ctx_index` (`url`) for web.", custom_text)
+
+
 if __name__ == "__main__":
   unittest.main()

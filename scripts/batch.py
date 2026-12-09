@@ -42,7 +42,24 @@ OBSOLETE_RULES: tuple[str, ...] = (
   "antigravity-rtk-rules.md",
   "serena-rules.md",
   "context-mode-rules.md",
+  "context-mode.md",
 )
+CONTEXT_MODE_OBSOLETE_RULES: tuple[str, ...] = (
+  "context-mode-rules.md",
+  "context-mode.md",
+)
+CONTEXT_MODE_V1_RE = re.compile(
+  r"\bctx_(?:batch_execute|execute_file|fetch_and_index|memory)\b"
+)
+CONTEXT_MODE_TAGGED_BLOCK_RE = re.compile(
+  r"<!-- context-mode-begin -->.*?<!-- context-mode-end -->",
+  re.DOTALL,
+)
+UNTAGGED_CONTEXT_MODE_SECTION_RE = re.compile(
+  r"(?m)^## Context-Mode Routing Guidelines\r?\n.*?(?=\r?\n[ \t]*\r?\n#{1,2} |\r?\n#{1,2} |\Z)",
+  re.DOTALL,
+)
+CTX_EXEC_LIST_FILE_RE = re.compile(r"(ctx_execute[^\n`]*?),\s*ctx_execute_file\b")
 UNIVERSAL_RULES: tuple[str, ...] = (
   "rtk-rules.md",
   "fd-rules.md",
@@ -793,11 +810,20 @@ def _commit_and_push_paths(
   message: str,
   *,
   push: bool,
+  allow_deleted: bool = False,
 ) -> tuple[str, str | None]:
-  stage = [p for p in rel_paths if (repo_dir / p).exists()]
+  stage: list[str] = []
+  for p in rel_paths:
+    if (repo_dir / p).exists():
+      stage.append(p)
+    elif allow_deleted:
+      tracked = _run_cmd(["git", "-C", str(repo_dir), "ls-files", "--error-unmatch", "--", p], repo_dir)
+      if tracked.returncode == 0:
+        stage.append(p)
   if not stage:
     return "no-files", None
-  add_res = _run_cmd(["git", "-C", str(repo_dir), "add", *stage], repo_dir)
+  add_cmd = ["git", "-C", str(repo_dir), "add", "-A", "--", *stage] if allow_deleted else ["git", "-C", str(repo_dir), "add", *stage]
+  add_res = _run_cmd(add_cmd, repo_dir)
   if add_res.returncode != 0:
     return "add-err", _short_err(add_res)
   diff_res = _run_cmd(["git", "-C", str(repo_dir), "diff", "--cached", "--quiet"], repo_dir)
@@ -904,6 +930,194 @@ def cmd_sync_agents(args: argparse.Namespace) -> int:
   _print_table(["Repo", "AGENTS.md", "Rules", "Skills", "Gitignore", "Git", "Status"], rows)
   if all_warnings:
     print("\nSkill frontmatter warnings:")
+    for w in all_warnings:
+      print(f"  - {w}")
+  return 1 if had_error else 0
+
+
+def rewrite_context_mode_v1_refs(text: str) -> str:
+  """Rewrite deprecated context-mode v1 tool names to v2 equivalents."""
+  out = re.sub(r"\bctx_batch_execute\b", "ctx_batch", text)
+  out = re.sub(r"`ctx_fetch_and_index`", "`ctx_index` (`url`)", out)
+  out = re.sub(r"\bctx_fetch_and_index\b", "ctx_index", out)
+  out = CTX_EXEC_LIST_FILE_RE.sub(r"\1", out)
+  out = re.sub(r"`ctx_execute_file`", "`ctx_execute` (`file`)", out)
+  out = re.sub(r"\bctx_execute_file\b", "ctx_execute", out)
+  return out
+
+
+def _patch_markdown_file(path: Path, *, dry_run: bool) -> tuple[bool, list[str]]:
+  text = path.read_text(encoding="utf-8")
+  if not CONTEXT_MODE_V1_RE.search(text):
+    return False, []
+  new_text = rewrite_context_mode_v1_refs(text)
+  changed = new_text != text
+  if changed and not dry_run:
+    path.write_text(new_text, encoding="utf-8")
+  rem = sorted(set(CONTEXT_MODE_V1_RE.findall(new_text)))
+  return changed, rem
+
+
+def patch_context_mode_repo(
+  repo_dir: Path,
+  canonical_block: str,
+  *,
+  dry_run: bool,
+) -> tuple[str, str, list[str], list[str]]:
+  """Patch context-mode v1 references in AGENTS.md and non-symlink .agents/ files."""
+  touched_paths: list[str] = []
+  warnings: list[str] = []
+
+  agents_path = repo_dir / "AGENTS.md"
+  if not agents_path.is_file():
+    agents_col = "missing"
+  else:
+    text = agents_path.read_text(encoding="utf-8")
+    new_text = text
+    mode = "ok"
+    if CONTEXT_MODE_TAGGED_BLOCK_RE.search(new_text):
+      replaced = CONTEXT_MODE_TAGGED_BLOCK_RE.sub(canonical_block, new_text, count=1)
+      if replaced != new_text:
+        new_text = replaced
+        mode = "patched"
+    elif UNTAGGED_CONTEXT_MODE_SECTION_RE.search(new_text):
+      new_text = UNTAGGED_CONTEXT_MODE_SECTION_RE.sub(canonical_block, new_text, count=1)
+      mode = "upgraded"
+
+    rewritten = rewrite_context_mode_v1_refs(new_text)
+    if rewritten != new_text:
+      new_text = rewritten
+      if mode == "ok":
+        mode = "inline"
+
+    if new_text != text:
+      if not dry_run:
+        agents_path.write_text(new_text, encoding="utf-8")
+      touched_paths.append("AGENTS.md")
+    agents_col = mode
+
+    rem = sorted(set(CONTEXT_MODE_V1_RE.findall(new_text)))
+    if rem:
+      warnings.append(f"{repo_dir.name}/AGENTS.md: remaining v1 refs: {', '.join(rem)}")
+
+  removed = 0
+  patched_local = 0
+  rules_dir = repo_dir / ".agents" / "rules"
+  if rules_dir.is_dir():
+    for obs in CONTEXT_MODE_OBSOLETE_RULES:
+      p = rules_dir / obs
+      if p.is_symlink() or p.exists():
+        removed += 1
+        touched_paths.append(f".agents/rules/{obs}")
+        if not dry_run:
+          p.unlink()
+    for md in sorted(rules_dir.glob("*.md")):
+      if md.name in CONTEXT_MODE_OBSOLETE_RULES or md.is_symlink() or not md.is_file():
+        continue
+      changed, rem = _patch_markdown_file(md, dry_run=dry_run)
+      if changed:
+        patched_local += 1
+        touched_paths.append(f".agents/rules/{md.name}")
+      if rem:
+        warnings.append(f"{repo_dir.name}/.agents/rules/{md.name}: remaining v1 refs: {', '.join(rem)}")
+
+  skills_dir = repo_dir / ".agents" / "skills"
+  if skills_dir.is_dir():
+    for sf in sorted(skills_dir.glob("*/SKILL.md")):
+      if sf.is_symlink() or not sf.is_file():
+        continue
+      changed, rem = _patch_markdown_file(sf, dry_run=dry_run)
+      if changed:
+        patched_local += 1
+        touched_paths.append(f".agents/skills/{sf.parent.name}/SKILL.md")
+      if rem:
+        warnings.append(
+          f"{repo_dir.name}/.agents/skills/{sf.parent.name}/SKILL.md: remaining v1 refs: {', '.join(rem)}"
+        )
+
+  parts = []
+  if removed:
+    parts.append(f"-{removed}")
+  if patched_local:
+    parts.append(f"~{patched_local}")
+  rules_col = " ".join(parts) if parts else "ok"
+  return agents_col, rules_col, touched_paths, warnings
+
+
+def cmd_fix_context_mode(args: argparse.Namespace) -> int:
+  """Patch context-mode v1 tool references to v2 across cataloged repos."""
+  if args.push and not args.commit:
+    print("ERROR: --push requires --commit", file=sys.stderr)
+    return 2
+
+  canonical_path = Path(args.canonical_agents).expanduser()
+  if not canonical_path.is_file():
+    print(f"ERROR: Canonical AGENTS.md not found: {canonical_path}", file=sys.stderr)
+    return 1
+
+  canonical_blocks = extract_tagged_blocks(canonical_path.read_text(encoding="utf-8"))
+  canonical_block = canonical_blocks.get("context-mode")
+  if not canonical_block:
+    print(f"ERROR: Missing <!-- context-mode-begin --> block in {canonical_path}", file=sys.stderr)
+    return 1
+
+  catalog = load_catalog(Path(args.catalog))
+  root = Path(catalog.get("settings", {}).get("root", "~/git/nicholaswilde")).expanduser()
+  if args.repo or args.tag:
+    entries = resolve_repos(catalog, action=None, tag=args.tag, only=args.repo)
+  else:
+    entries = resolve_repos(catalog, action="fix-context-mode")
+
+  rows: list[list[str]] = []
+  all_warnings: list[str] = []
+  had_error = False
+
+  for name, cfg in entries:
+    repo_dir = _repo_path(root, name, cfg)
+    if not repo_dir.is_dir():
+      had_error = True
+      rows.append([name, "-", "-", "-", "error (missing dir)"])
+      continue
+
+    if is_git_dirty(repo_dir) and not args.allow_dirty:
+      rows.append([name, "-", "-", "dirty", "skipped (dirty)"])
+      continue
+
+    agents_col, rules_col, touched, warnings = patch_context_mode_repo(
+      repo_dir,
+      canonical_block,
+      dry_run=args.dry_run,
+    )
+    all_warnings.extend(warnings)
+
+    if not touched:
+      status = "up-to-date (warn)" if warnings else "up-to-date"
+      rows.append([name, agents_col, rules_col, "-", status])
+      continue
+
+    if args.dry_run:
+      rows.append([name, agents_col, rules_col, "-", "dry-run"])
+      continue
+
+    git_col = "-"
+    if args.commit:
+      git_col, err = _commit_and_push_paths(
+        repo_dir,
+        touched,
+        "docs(agents): update context-mode to v2 tools",
+        push=args.push,
+        allow_deleted=True,
+      )
+      if err:
+        had_error = True
+        rows.append([name, agents_col, rules_col, git_col, f"failed ({err})"])
+        continue
+
+    rows.append([name, agents_col, rules_col, git_col, "updated"])
+
+  _print_table(["Repo", "AGENTS.md", "Rules/Skills", "Git", "Status"], rows)
+  if all_warnings:
+    print("\nRemaining v1 reference warnings:")
     for w in all_warnings:
       print(f"  - {w}")
   return 1 if had_error else 0
@@ -1245,6 +1459,16 @@ def build_parser() -> argparse.ArgumentParser:
   p_sa.add_argument("--rules-dir", default=str(GLOBAL_RULES_DIR), help="Global rules source directory")
   p_sa.add_argument("--canonical-agents", default=str(CANONICAL_AGENTS_MD), help="Canonical AGENTS.md path")
   p_sa.set_defaults(func=cmd_sync_agents)
+
+  p_fcm = sub.add_parser("fix-context-mode", help="Patch context-mode v1 references to v2 across repos")
+  p_fcm.add_argument("--tag", help="Filter repos by catalog tag (overrides default action filter)")
+  p_fcm.add_argument("--repo", action="append", help="Restrict to specific repo name (repeatable)")
+  p_fcm.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files")
+  p_fcm.add_argument("--commit", action="store_true", help="Commit patched files")
+  p_fcm.add_argument("--push", action="store_true", help="Push commit (requires --commit)")
+  p_fcm.add_argument("--allow-dirty", action="store_true", help="Process repos with uncommitted changes")
+  p_fcm.add_argument("--canonical-agents", default=str(CANONICAL_AGENTS_MD), help="Canonical AGENTS.md path")
+  p_fcm.set_defaults(func=cmd_fix_context_mode)
 
   p_rs = sub.add_parser("run-skill", help="Run an Antigravity skill via agy -p across repos")
   p_rs.add_argument("skill", help="Skill name without leading slash (e.g. sync-agents)")

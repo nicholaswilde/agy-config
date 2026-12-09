@@ -14,6 +14,10 @@ tags = ["agents"]
 # include = []
 # exclude = []
 
+[actions.fix-context-mode]
+description = "Patch context-mode v1 tool references to v2 in AGENTS.md and .agents/rules"
+tags = ["agents"]
+
 [actions.generate-context7]
 description = "Generate context7.json documentation index config"
 tags = ["context7"]
@@ -95,15 +99,7 @@ tags = ["gh-actions", "rust", "taskfile"]
 tags = ["agents", "gh-actions", "rumdl", "taskfile", "yamllint"]
 
 [repos.apt]
-tags = [
-  "agents",
-  "gh-actions",
-  "llms-txt",
-  "python",
-  "rumdl",
-  "taskfile",
-  "yamllint",
-]
+tags = ["agents", "gh-actions", "llms-txt", "python", "rumdl", "taskfile", "yamllint"]
 
 [repos.aria2-mcp-rs]
 tags = ["gh-actions", "rust", "taskfile"]
@@ -118,17 +114,7 @@ tags = ["agents", "gh-actions", "rust", "taskfile"]
 tags = ["agents", "gh-actions", "lychee", "python", "taskfile", "zensical"]
 
 [repos.cook-docs]
-tags = [
-  "agents",
-  "gh-actions",
-  "llms-txt",
-  "python",
-  "rumdl",
-  "rust",
-  "taskfile",
-  "yamllint",
-  "zensical",
-]
+tags = ["agents", "gh-actions", "llms-txt", "python", "rumdl", "rust", "taskfile", "yamllint", "zensical"]
 
 [repos.curriculum-vitae]
 tags = ["gh-actions", "taskfile", "typos", "yamllint"]
@@ -155,16 +141,7 @@ tags = ["agents", "gh-actions", "taskfile"]
 tags = ["agents", "gh-actions", "taskfile"]
 
 [repos.enstow]
-tags = [
-  "agents",
-  "gh-actions",
-  "llms-txt",
-  "python",
-  "rumdl",
-  "rust",
-  "taskfile",
-  "zensical",
-]
+tags = ["agents", "gh-actions", "llms-txt", "python", "rumdl", "rust", "taskfile", "zensical"]
 
 [repos.esp32-sandbox]
 tags = ["agents", "gh-actions", "taskfile"]
@@ -176,32 +153,13 @@ tags = ["agents", "gh-actions", "python", "rumdl", "taskfile"]
 tags = ["agents", "gh-actions", "taskfile"]
 
 [repos.gardening]
-tags = [
-  "agents",
-  "gh-actions",
-  "lychee",
-  "python",
-  "rumdl",
-  "taskfile",
-  "typos",
-  "yamllint",
-  "zensical",
-]
+tags = ["agents", "gh-actions", "lychee", "python", "rumdl", "taskfile", "typos", "yamllint", "zensical"]
 
 [repos.gatus-mcp-rs]
 tags = ["gh-actions", "rust", "taskfile"]
 
 [repos.hbctl]
-tags = [
-  "agents",
-  "gh-actions",
-  "llms-txt",
-  "python",
-  "rumdl",
-  "rust",
-  "taskfile",
-  "zensical",
-]
+tags = ["agents", "gh-actions", "llms-txt", "python", "rumdl", "rust", "taskfile", "zensical"]
 
 [repos.home-assistant]
 tags = ["agents", "gh-actions", "taskfile"]
@@ -213,17 +171,7 @@ tags = ["gh-actions", "rumdl", "taskfile", "yamllint"]
 tags = ["agents", "gh-actions", "llms-txt", "python", "taskfile"]
 
 [repos.homelab]
-tags = [
-  "agents",
-  "gh-actions",
-  "lychee",
-  "python",
-  "rumdl",
-  "taskfile",
-  "typos",
-  "yamllint",
-  "zensical",
-]
+tags = ["agents", "gh-actions", "lychee", "python", "rumdl", "taskfile", "typos", "yamllint", "zensical"]
 
 [repos.homelab-playbooks]
 tags = ["agents", "gh-actions", "taskfile"]
@@ -244,31 +192,13 @@ tags = ["gh-actions"]
 tags = ["agents", "taskfile"]
 
 [repos.mdfm]
-tags = [
-  "agents",
-  "gh-actions",
-  "llms-txt",
-  "python",
-  "rumdl",
-  "rust",
-  "taplo",
-  "taskfile",
-  "zensical",
-]
+tags = ["agents", "gh-actions", "llms-txt", "python", "rumdl", "rust", "taplo", "taskfile", "zensical"]
 
 [repos.mkdocs-material]
 tags = ["gh-actions", "taskfile"]
 
 [repos.nicholaswilde]
-tags = [
-  "agents",
-  "gh-actions",
-  "python",
-  "rumdl",
-  "taskfile",
-  "typos",
-  "yamllint",
-]
+tags = ["agents", "gh-actions", "python", "rumdl", "taskfile", "typos", "yamllint"]
 
 [repos."nicholaswilde.github.io"]
 tags = ["agents", "gh-actions", "python", "taskfile", "yamllint"]
@@ -279,42 +209,29 @@ tags = ["gh-actions"]
 [repos.notes]
 tags = ["agents", "gh-actions", "python", "rumdl", "taskfile", "zensical"]
 
+[repos.photo-frame-sync]
+tags = ["agents", "gh-actions", "python", "taskfile"]
+
 [repos.prog-metal-structures]
 tags = ["agents", "gh-actions", "python", "taskfile", "typos"]
 
 [repos.proxmox-mcp-rs]
 tags = ["agents", "gh-actions", "rust", "taskfile"]
 
+[repos.pvectl]
+tags = ["agents", "gh-actions", "llms-txt", "python", "rumdl", "rust", "taskfile", "zensical"]
+
 [repos.qbittorrent-mcp-rs]
 tags = ["agents", "gh-actions", "rust", "taskfile"]
 
 [repos.recipes]
-tags = [
-  "agents",
-  "gh-actions",
-  "lychee",
-  "python",
-  "rumdl",
-  "taskfile",
-  "typos",
-  "yamllint",
-  "zensical",
-]
+tags = ["agents", "gh-actions", "lychee", "python", "rumdl", "taskfile", "typos", "yamllint", "zensical"]
 
 [repos.recipes-mcp-rs]
 tags = ["gh-actions", "rust", "taskfile"]
 
 [repos.relwatch]
-tags = [
-  "agents",
-  "gh-actions",
-  "llms-txt",
-  "python",
-  "rumdl",
-  "rust",
-  "taskfile",
-  "zensical",
-]
+tags = ["agents", "gh-actions", "llms-txt", "python", "rumdl", "rust", "taplo", "taskfile", "yamllint", "zensical"]
 
 [repos.rescue-groups-mcp]
 tags = ["gh-actions", "rust", "taskfile"]
@@ -332,28 +249,10 @@ tags = ["agents", "gh-actions", "rust", "taskfile"]
 tags = ["gh-actions", "taskfile"]
 
 [repos.sysmqttd]
-tags = [
-  "agents",
-  "gh-actions",
-  "lychee",
-  "rumdl",
-  "rust",
-  "taskfile",
-  "typos",
-  "yamllint",
-]
+tags = ["agents", "gh-actions", "lychee", "rumdl", "rust", "taskfile", "typos", "yamllint"]
 
 [repos.tfa]
-tags = [
-  "agents",
-  "gh-actions",
-  "llms-txt",
-  "python",
-  "rumdl",
-  "rust",
-  "taskfile",
-  "zensical",
-]
+tags = ["agents", "gh-actions", "llms-txt", "python", "rumdl", "rust", "taskfile", "zensical"]
 
 [repos.the-amazing-race]
 tags = ["agents", "gh-actions", "llms-txt", "python", "taskfile", "typos"]

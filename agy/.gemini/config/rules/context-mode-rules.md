@@ -12,5 +12,6 @@ Always use `context-mode` MCP tools (`ServerName: "context-mode_context-mode"` o
 ## Tool Mappings
 
 - **Command Execution:** Use `ctx_execute` (with `language: "shell"`) instead of `run_command`.
-- **File Inspection / Analysis:** Use `ctx_execute_file` (to analyze in-sandbox) or `ctx_execute` instead of `view_file`.
-- **Code/Pattern Search:** Use `ctx_search` or `ctx_batch_execute` instead of `grep_search`.
+- **File Inspection / Analysis:** Use `ctx_execute` (with `file` param) instead of `view_file`.
+- **Code/Pattern Search:** Use `ctx_search` or `ctx_batch` instead of `grep_search`.
+- **Web Content:** Use `ctx_index` (`url`) then `ctx_search`.

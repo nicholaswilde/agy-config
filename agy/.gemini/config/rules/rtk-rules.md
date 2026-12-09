@@ -37,7 +37,7 @@ Prefix raw shell commands with `rtk` whenever subcommand exists. `rtk` filters a
 
 ## Exceptions
 
-1. **ctx sandbox**: inside `ctx_execute` / `ctx_batch_execute`, skip `rtk`; only printed output enters context.
+1. **ctx sandbox**: inside `ctx_execute` / `ctx_batch`, skip `rtk`; only printed output enters context.
 2. **Exact output needed**: drop `rtk` when raw bytes matter (`git diff` patch, verbatim file edit).
 3. **No subcommand**: run commands without `rtk` subcommand raw (`mkdir`, `mv`, `rm`).
 4. **Unknown**: check `rtk --help` before assuming subcommand exists.

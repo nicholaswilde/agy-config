@@ -22,7 +22,7 @@ When a continuous integration (CI) or deployment workflow job fails, this skill 
 ## Mandatory Rules & Tool Hygiene
 
 - **Pipe `gh` to `cat`:** Always append `| cat` to all `gh` commands (e.g., `gh run view --job <job_id> --log-failed | cat`) to bypass interactive terminal pagers and prompts.
-- **Context Preservation:** Avoid dumping unbounded raw logs into context. When logs exceed ~200 lines, process them with sandboxed context tools (`ctx_execute` or `ctx_execute_file`) to extract only the panic messages, failed assertions, or compile diagnostics into context.
+- **Context Preservation:** Avoid dumping unbounded raw logs into context. When logs exceed ~200 lines, process them with sandboxed context tools (`ctx_execute` with `file` param) to extract only the panic messages, failed assertions, or compile diagnostics into context.
 - **Surgical Changes:** Fix the root cause only. Do not refactor adjacent code or add speculative abstractions (Ponytail discipline).
 
 ## Protocol
