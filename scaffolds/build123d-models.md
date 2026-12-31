@@ -17,9 +17,11 @@ Reference `/home/nicholas/git/nicholaswilde/tscircuit-boards` when scaffolding s
 
 ## 1. Tech Stack & Conventions
 
-- **Runtime & Packaging:** Python 3.12+ managed via `uv`
-- **CAD Engine:** `build123d` + `bd_warehouse` (ISO/UTS threads & standard hardware)
-- **Local Browser Preview:** `build123d-ocp-preview` (`ocp123d`) serving `http://127.0.0.1:3939/viewer` with recursive file-watch hot reload
+- **Runtime & Packaging:** Python 3.12+ managed via `uv` (project-level `.venv/` and committed `uv.lock`)
+- **CAD Engine:** `build123d` + `bd_warehouse` installed as project-level dependencies via `uv add`
+- **Local Browser Preview (dual support):**
+  - **`build123d-ocp-preview` (`ocp123d`)** *(default)* — starts a persistent `ocp_vscode` viewer at `http://127.0.0.1:3939/viewer` with recursive file-watch hot reload
+  - **`yacv-server`** *(Yet Another CAD Viewer)* — browser-based GLTF/OCP viewer with topological entity inspection, measurements, clipping planes, and hot reload
 - **Linting & Formatting:** `ruff` (Rust-based linter & formatter)
 - **Testing & DFM Validation:** `pytest` + `trimesh`
 - **Task Runner:** `Taskfile.yml` (2-space YAML indentation; 2-space Bash indentation; 4-space Python PEP 8)
@@ -31,7 +33,19 @@ Reference `/home/nicholas/git/nicholaswilde/tscircuit-boards` when scaffolding s
 
 ---
 
-## 2. Directory Structure
+## 2. Project Initialization with `uv`
+
+Initialize the project and install `build123d` and tooling as **project-level dependencies** (never globally) so `uv` manages `pyproject.toml`, `uv.lock`, and `.venv/`:
+
+```bash
+uv init --python ">=3.12,<3.14"
+uv add build123d bd-warehouse
+uv add --dev build123d-ocp-preview ocp-vscode yacv-server pytest ruff trimesh
+```
+
+---
+
+## 3. Directory Structure
 
 ```text
 build123d-models/
@@ -45,6 +59,7 @@ build123d-models/
 ├── README.md
 ├── Taskfile.yml
 ├── pyproject.toml
+├── uv.lock
 ├── scripts/
 │   ├── bootstrap.sh
 │   ├── export.py
@@ -62,9 +77,11 @@ build123d-models/
 
 ---
 
-## 3. Core Configuration Files
+## 4. Core Configuration Files
 
 ### `pyproject.toml`
+
+After running `uv add` / `uv add --dev`, ensure `pyproject.toml` includes the `pytest` and `ruff` tool sections:
 
 ```toml
 [project]
@@ -81,6 +98,7 @@ dependencies = [
 dev = [
   "build123d-ocp-preview>=0.1.0",
   "ocp-vscode>=2.6.0",
+  "yacv-server>=0.9.0",
   "pytest>=8.3.0",
   "ruff>=0.9.0",
   "trimesh>=4.6.0",
@@ -124,7 +142,7 @@ vars:
 
 tasks:
   setup:
-    desc: Install Python dependencies via uv
+    desc: Sync project-level Python dependencies via uv
     cmds:
       - uv sync --all-groups
 
@@ -146,9 +164,19 @@ tasks:
       - uv run pytest -v
 
   preview:
-    desc: Start live browser preview with hot-reload (usage: task preview MODEL=example_bracket)
+    desc: Start live browser preview via ocp123d (usage: task preview MODEL=example_bracket)
     cmds:
-      - MODEL={{.MODEL}} uv run ocp123d -p . scripts/preview.py
+      - task: preview:ocp
+
+  preview:ocp:
+    desc: Start live browser preview with build123d-ocp-preview ([http://127.0.0.1:3939/viewer](http://127.0.0.1:3939/viewer))
+    cmds:
+      - VIEWER=ocp MODEL={{.MODEL}} uv run ocp123d -p . scripts/preview.py
+
+  preview:yacv:
+    desc: Start local browser preview with yacv-server (usage: task preview:yacv MODEL=example_bracket)
+    cmds:
+      - VIEWER=yacv MODEL={{.MODEL}} uv run python scripts/preview.py
 
   export:
     desc: Export STEP (primary for print services), 3MF, and STL artifacts
@@ -170,7 +198,7 @@ tasks:
 
 ---
 
-## 4. Scripts & Test Helpers
+## 5. Scripts & Test Helpers
 
 ### `tests/helpers.py`
 
@@ -308,6 +336,8 @@ if __name__ == "__main__":
 
 ### `scripts/preview.py`
 
+Supports both `build123d-ocp-preview` (`VIEWER=ocp`) and `yacv-server` (`VIEWER=yacv`):
+
 ```python
 #!/usr/bin/env python3
 from importlib import import_module
@@ -315,17 +345,27 @@ import os
 from pathlib import Path
 import sys
 
-from ocp_vscode import show
-
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 
 def main() -> None:
     model_name = os.environ.get("MODEL", "example_bracket")
+    viewer = os.environ.get("VIEWER", "ocp").lower()
+
     module = import_module(f"models.{model_name}.model")
     shape = module.build()
-    show(shape, names=[model_name], reset_camera=False)
+
+    if viewer == "yacv":
+        from yacv_server import show as yacv_show
+
+        yacv_show(shape, names=[model_name])
+    elif viewer == "ocp":
+        from ocp_vscode import show as ocp_show
+
+        ocp_show(shape, names=[model_name], reset_camera=False)
+    else:
+        raise ValueError(f"Unsupported VIEWER={viewer!r}; expected 'ocp' or 'yacv'")
 
 
 if __name__ == "__main__":
@@ -334,7 +374,7 @@ if __name__ == "__main__":
 
 ---
 
-## 5. Example Model (`models/example_bracket/`)
+## 6. Example Model (`models/example_bracket/`)
 
 ### `models/example_bracket/model.py`
 
@@ -384,7 +424,7 @@ def test_bracket_geometry_and_dfm() -> None:
 
 ---
 
-## 6. CI Workflow (`.github/workflows/ci.yml`)
+## 7. CI Workflow (`.github/workflows/ci.yml`)
 
 ```yaml
 name: CI
@@ -403,8 +443,8 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
 
-      - name: Install dependencies
-        run: uv sync --all-groups
+      - name: Install project dependencies
+        run: uv sync --locked --all-groups
 
       - name: Lint & format check
         run: |
@@ -426,7 +466,7 @@ jobs:
 
 ---
 
-## 7. `AGENTS.md` (Instructions for `agy`)
+## 8. `AGENTS.md` (Instructions for `agy`)
 
 ```markdown
 # AGENTS.md
@@ -436,8 +476,9 @@ This repository contains parametric 3D CAD solid models written in Python using 
 
 ## Tooling & Command Rules
 - Prefix shell commands with `rtk` when running test, lint, git, or build commands.
-- Use `uv run` for all Python execution (never invoke system `python` or `pip`).
-- Use `Taskfile.yml` targets where available (`task lint`, `task lint:fix`, `task test`, `task export`, `task check`).
+- Manage all Python dependencies at the project level via `uv add` / `uv add --dev` and `uv sync --all-groups` (never install packages globally or invoke system `python`/`pip`).
+- Use `uv run` for all Python execution.
+- Use `Taskfile.yml` targets where available (`task lint`, `task lint:fix`, `task test`, `task preview`, `task preview:ocp`, `task preview:yacv`, `task export`, `task check`).
 
 ## Modeling & TDD Workflow
 1. Create every new model under `models/<model_name>/model.py` exposing a `build(...) -> Part | Compound` function with typed millimeter parameters.
@@ -451,18 +492,19 @@ This repository contains parametric 3D CAD solid models written in Python using 
    - Minimum wall thickness >= 1.2 mm (FDM) or >= 1.0 mm (SLA/MJF) unless explicitly specified
    - Add 0.2–0.3 mm radial clearance on mating/sliding fits and standard fastener clearance holes
    - Prefer `bd_warehouse` for printable threads and standard hardware
-4. **Prototype Service Exports:** Always generate and recommend **STEP (`.step`)** files (`dist/<model_name>/<model_name>.step`) when submitting models to 3D printing prototype services.
-5. Run `task check` before finishing any task.
+4. **Local Browser Preview:** Support both `task preview:ocp MODEL=<name>` (`build123d-ocp-preview` / `ocp123d`) and `task preview:yacv MODEL=<name>` (`yacv-server`).
+5. **Prototype Service Exports:** Always generate and recommend **STEP (`.step`)** files (`dist/<model_name>/<model_name>.step`) when submitting models to 3D printing prototype services.
+6. Run `task check` before finishing any task.
 
 ## Git & Repository Standards
 - Use Conventional Commits (`feat:`, `fix:`, `chore:`, `test:`, `docs:`).
-- Never commit generated files under `dist/` or raw `.step`/`.stl`/`.3mf` exports.
+- Commit `uv.lock`; never commit `.venv/`, `dist/`, or raw `.step`/`.stl`/`.3mf` exports.
 - Indentation: 4 spaces for Python (enforced by Ruff), 2 spaces for YAML and Bash scripts.
 ```
 
 ---
 
-## 8. Bootstrap Script (`scripts/bootstrap.sh`)
+## 9. Bootstrap Script (`scripts/bootstrap.sh`)
 
 ```bash
 #!/usr/bin/env bash
